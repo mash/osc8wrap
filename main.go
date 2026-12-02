@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -282,7 +283,9 @@ func runPTYMode(linker *Linker, cmdArgs []string, scratchpad *sessionScratchpad)
 
 	go func() { _, _ = io.Copy(ptmx, os.Stdin) }()
 
-	if _, err := io.Copy(linker, ptmx); err != nil {
+	// On Linux, reading the master after the child has exited fails with EIO
+	// instead of returning EOF. That is the end of the session, not an error.
+	if _, err := io.Copy(linker, ptmx); err != nil && !errors.Is(err, syscall.EIO) {
 		return 1, err
 	}
 
