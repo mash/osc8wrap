@@ -142,3 +142,23 @@ func TestParseArgsGitHubOrg(t *testing.T) {
 		}
 	}
 }
+
+// On Linux, reading the pty master after the child has exited fails with EIO
+// rather than returning EOF. That is the normal end of the session: the
+// wrapper must still flush what it read and report the child's exit code.
+func TestRunPTYModeEndsCleanlyWhenTheChildExits(t *testing.T) {
+	useTempRegistry(t)
+	var buf strings.Builder
+	linker := NewLinker(LinkerOptions{Output: &buf, Cwd: t.TempDir(), Hostname: "testhost", Scheme: "file"})
+
+	code, err := runPTYMode(linker, []string{"sh", "-c", "echo last line; exit 3"}, newSessionScratchpad())
+	if err != nil {
+		t.Fatalf("runPTYMode returned an error at the end of the session: %v", err)
+	}
+	if code != 3 {
+		t.Errorf("exit code = %d, want 3", code)
+	}
+	if !strings.Contains(buf.String(), "last line") {
+		t.Errorf("output = %q, want it to contain %q", buf.String(), "last line")
+	}
+}
