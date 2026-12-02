@@ -1442,3 +1442,62 @@ func TestLinker_RepoIssueRefs(t *testing.T) {
 		t.Errorf("split styled reference = %q, want %q", buf.String(), want)
 	}
 }
+
+func TestWSLFileURL(t *testing.T) {
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/home/user/report.txt", "file://wsl.localhost/Ubuntu/home/user/report.txt"},
+		{"/tmp", "file://wsl.localhost/Ubuntu/tmp"},
+		{"/mnt/c/Users/me/doc.txt", "file:///C:/Users/me/doc.txt"},
+		{"/mnt/d", "file:///D:/"},
+		{"/mnt/wsl/shared", "file://wsl.localhost/Ubuntu/mnt/wsl/shared"},
+		{"/mnt/", "file://wsl.localhost/Ubuntu/mnt/"},
+	}
+	for _, tt := range tests {
+		if got := wslFileURL("Ubuntu", tt.path); got != tt.want {
+			t.Errorf("wslFileURL(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+}
+
+func TestLinker_WSLDistroLinksWindowsPaths(t *testing.T) {
+	tmpDir := t.TempDir()
+	testFile := filepath.Join(tmpDir, "test.go")
+	if err := os.WriteFile(testFile, []byte("package main"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testFile, _ = filepath.EvalSymlinks(testFile)
+
+	var buf bytes.Buffer
+	linker := NewLinker(LinkerOptions{
+		Output:    &buf,
+		Cwd:       tmpDir,
+		Hostname:  "testhost",
+		WSLDistro: "Ubuntu",
+		Scheme:    "file",
+	})
+	assertWrite(t, linker, "see "+testFile+":3\n",
+		"see \x1b]8;;file://wsl.localhost/Ubuntu"+testFile+"\x1b\\"+testFile+":3\x1b]8;;\x1b\\\n")
+}
+
+func TestLinker_WSLDistroIgnoredForEditorSchemes(t *testing.T) {
+	tmpDir := t.TempDir()
+	testFile := filepath.Join(tmpDir, "test.go")
+	if err := os.WriteFile(testFile, []byte("package main"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testFile, _ = filepath.EvalSymlinks(testFile)
+
+	var buf bytes.Buffer
+	linker := NewLinker(LinkerOptions{
+		Output:    &buf,
+		Cwd:       tmpDir,
+		Hostname:  "testhost",
+		WSLDistro: "Ubuntu",
+		Scheme:    "vscode",
+	})
+	assertWrite(t, linker, "see "+testFile+"\n",
+		"see \x1b]8;;vscode://file"+testFile+"\x1b\\"+testFile+"\x1b]8;;\x1b\\\n")
+}

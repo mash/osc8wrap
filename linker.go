@@ -16,6 +16,7 @@ type LinkerOptions struct {
 	Output          io.Writer
 	Cwd             string
 	Hostname        string
+	WSLDistro       string // WSL_DISTRO_NAME; file links then point at Windows paths
 	Scheme          string
 	GitHubOrg       string // default owner for repo#number references
 	Domains         []string
@@ -32,6 +33,7 @@ type Linker struct {
 	output          io.Writer
 	cwd             string
 	hostname        string
+	wslDistro       string
 	scheme          string
 	githubOrg       string
 	domains         []string
@@ -64,6 +66,7 @@ func NewLinker(opts LinkerOptions) *Linker {
 		output:          opts.Output,
 		cwd:             opts.Cwd,
 		hostname:        opts.Hostname,
+		wslDistro:       opts.WSLDistro,
 		scheme:          scheme,
 		domains:         opts.Domains,
 		githubOrg:       opts.GitHubOrg,
@@ -436,9 +439,29 @@ func (l *Linker) wrapFile(prefix []byte, absPath, locSuffix string, displayText 
 
 func (l *Linker) formatFileURL(absPath, locSuffix string) string {
 	if l.scheme == "file" {
+		if l.wslDistro != "" {
+			return wslFileURL(l.wslDistro, absPath)
+		}
 		return "file://" + l.hostname + absPath
 	}
 	return l.scheme + "://file" + absPath + normalizeLocSuffix(locSuffix)
+}
+
+// wslFileURL returns a file URL that Windows can open for a path inside a WSL distro.
+// The Linux hostname means nothing to Windows, so a file:// link built from it opens
+// nothing when the terminal runs on the Windows side (Windows Terminal, for instance).
+// Windows reaches the distro's files through \\wsl.localhost\<distro>, and a drive
+// mounted at /mnt/<letter> is a Windows drive, so it is linked directly.
+func wslFileURL(distro, absPath string) string {
+	if rest, ok := strings.CutPrefix(absPath, "/mnt/"); ok && len(rest) >= 1 &&
+		rest[0] >= 'a' && rest[0] <= 'z' && (len(rest) == 1 || rest[1] == '/') {
+		drivePath := rest[1:]
+		if drivePath == "" {
+			drivePath = "/"
+		}
+		return "file:///" + strings.ToUpper(rest[:1]) + ":" + drivePath
+	}
+	return "file://wsl.localhost/" + distro + absPath
 }
 
 func normalizeLocSuffix(s string) string {

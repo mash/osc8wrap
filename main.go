@@ -121,6 +121,7 @@ func run() int {
 	opts.Output = os.Stdout
 	opts.Cwd = cwd
 	opts.Hostname = hostname
+	opts.WSLDistro = os.Getenv("WSL_DISTRO_NAME")
 	scratchpad := newSessionScratchpad()
 	opts.Scratchpad = scratchpad
 
