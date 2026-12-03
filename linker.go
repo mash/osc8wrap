@@ -175,7 +175,7 @@ func (l *Linker) Write(p []byte) (n int, err error) {
 				continue
 			}
 			if hasURIScheme(tok.URI) {
-				result.Write(tok.Data)
+				result.Write(l.rewriteWSLFileLink(tok.Data, tok.URI))
 				l.inOSC8 = true
 			} else {
 				l.strippingOSC8 = true
@@ -462,6 +462,28 @@ func wslFileURL(distro, absPath string) string {
 		return "file:///" + strings.ToUpper(rest[:1]) + ":" + drivePath
 	}
 	return "file://wsl.localhost/" + distro + absPath
+}
+
+// rewriteWSLFileLink points a file:// hyperlink that the wrapped program wrote
+// itself (Claude Code links file paths, for instance) at the path Windows uses,
+// as the links osc8wrap makes are under WSL. Other hyperlinks pass unchanged.
+func (l *Linker) rewriteWSLFileLink(data, uri []byte) []byte {
+	if l.wslDistro == "" || l.scheme != "file" {
+		return data
+	}
+	rest, ok := bytes.CutPrefix(uri, []byte("file://"))
+	if !ok {
+		return data
+	}
+	slash := bytes.IndexByte(rest, '/')
+	if slash < 0 {
+		return data
+	}
+	if host := string(rest[:slash]); host != "" && host != "localhost" && host != l.hostname {
+		return data
+	}
+	newURI := wslFileURL(l.wslDistro, string(rest[slash:]))
+	return bytes.Replace(data, uri, []byte(newURI), 1)
 }
 
 func normalizeLocSuffix(s string) string {
