@@ -164,6 +164,8 @@ By default, file links use the `file://` scheme. To open a file in your editor a
 
 Any scheme name is accepted, and formatted as `{scheme}://file{path}:{line}:{col}`.
 
+Under WSL (when `WSL_DISTRO_NAME` is set), `file://` links point at the paths Windows uses, because the terminal usually runs on the Windows side: `/home/me/notes.md` becomes `file://wsl.localhost/<distro>/home/me/notes.md`, and a Windows drive mounted at `/mnt/c` is linked directly, as in `file:///C:/Users/me/notes.md`. `file://` links that the wrapped program writes itself (Claude Code links file paths, for instance) are rewritten the same way.
+
 ### Symbol links
 
 Under an editor scheme (anything but `file`), osc8wrap detects symbol names in ANSI-styled text (colored, bold, etc.) and links them to the symbol's definition in your editor.

@@ -1442,3 +1442,116 @@ func TestLinker_RepoIssueRefs(t *testing.T) {
 		t.Errorf("split styled reference = %q, want %q", buf.String(), want)
 	}
 }
+
+func TestWSLFileURL(t *testing.T) {
+	tests := []struct {
+		path string
+		want string
+	}{
+		{"/home/user/report.txt", "file://wsl.localhost/Ubuntu/home/user/report.txt"},
+		{"/tmp", "file://wsl.localhost/Ubuntu/tmp"},
+		{"/mnt/c/Users/me/doc.txt", "file:///C:/Users/me/doc.txt"},
+		{"/mnt/d", "file:///D:/"},
+		{"/mnt/wsl/shared", "file://wsl.localhost/Ubuntu/mnt/wsl/shared"},
+		{"/mnt/", "file://wsl.localhost/Ubuntu/mnt/"},
+	}
+	for _, tt := range tests {
+		if got := wslFileURL("Ubuntu", tt.path); got != tt.want {
+			t.Errorf("wslFileURL(%q) = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+}
+
+func TestLinker_WSLDistroLinksWindowsPaths(t *testing.T) {
+	tmpDir := t.TempDir()
+	testFile := filepath.Join(tmpDir, "test.go")
+	if err := os.WriteFile(testFile, []byte("package main"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testFile, _ = filepath.EvalSymlinks(testFile)
+
+	var buf bytes.Buffer
+	linker := NewLinker(LinkerOptions{
+		Output:    &buf,
+		Cwd:       tmpDir,
+		Hostname:  "testhost",
+		WSLDistro: "Ubuntu",
+		Scheme:    "file",
+	})
+	assertWrite(t, linker, "see "+testFile+":3\n",
+		"see \x1b]8;;file://wsl.localhost/Ubuntu"+testFile+"\x1b\\"+testFile+":3\x1b]8;;\x1b\\\n")
+}
+
+func TestLinker_WSLDistroIgnoredForEditorSchemes(t *testing.T) {
+	tmpDir := t.TempDir()
+	testFile := filepath.Join(tmpDir, "test.go")
+	if err := os.WriteFile(testFile, []byte("package main"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testFile, _ = filepath.EvalSymlinks(testFile)
+
+	var buf bytes.Buffer
+	linker := NewLinker(LinkerOptions{
+		Output:    &buf,
+		Cwd:       tmpDir,
+		Hostname:  "testhost",
+		WSLDistro: "Ubuntu",
+		Scheme:    "vscode",
+	})
+	assertWrite(t, linker, "see "+testFile+"\n",
+		"see \x1b]8;;vscode://file"+testFile+"\x1b\\"+testFile+"\x1b]8;;\x1b\\\n")
+}
+
+func TestLinker_WSLDistroRewritesExistingFileLinks(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "file link with an id and BEL terminator",
+			input: "see \x1b]8;id=1;file:///tmp/a.png\x07a.png\x1b]8;;\x07\n",
+			want:  "see \x1b]8;id=1;file://wsl.localhost/Ubuntu/tmp/a.png\x07a.png\x1b]8;;\x07\n",
+		},
+		{
+			name:  "file link on a Windows drive",
+			input: "\x1b]8;;file:///mnt/c/Users/me/a.txt\x1b\\a.txt\x1b]8;;\x1b\\\n",
+			want:  "\x1b]8;;file:///C:/Users/me/a.txt\x1b\\a.txt\x1b]8;;\x1b\\\n",
+		},
+		{
+			name:  "file link with the Linux hostname",
+			input: "\x1b]8;;file://testhost/tmp/a.png\x1b\\a\x1b]8;;\x1b\\\n",
+			want:  "\x1b]8;;file://wsl.localhost/Ubuntu/tmp/a.png\x1b\\a\x1b]8;;\x1b\\\n",
+		},
+		{
+			name:  "file link to another host",
+			input: "\x1b]8;;file://server/share/a.png\x1b\\a\x1b]8;;\x1b\\\n",
+			want:  "\x1b]8;;file://server/share/a.png\x1b\\a\x1b]8;;\x1b\\\n",
+		},
+		{
+			name:  "https link",
+			input: "\x1b]8;;https://example.com/x\x1b\\x\x1b]8;;\x1b\\\n",
+			want:  "\x1b]8;;https://example.com/x\x1b\\x\x1b]8;;\x1b\\\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			linker := NewLinker(LinkerOptions{
+				Output:    &buf,
+				Cwd:       t.TempDir(),
+				Hostname:  "testhost",
+				WSLDistro: "Ubuntu",
+				Scheme:    "file",
+			})
+			assertWrite(t, linker, tt.input, tt.want)
+		})
+	}
+}
+
+func TestLinker_ExistingFileLinksUnchangedOutsideWSL(t *testing.T) {
+	var buf bytes.Buffer
+	linker := NewLinker(LinkerOptions{Output: &buf, Cwd: t.TempDir(), Hostname: "testhost", Scheme: "file"})
+	in := "\x1b]8;;file:///tmp/a.png\x1b\\a\x1b]8;;\x1b\\\n"
+	assertWrite(t, linker, in, in)
+}
